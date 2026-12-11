@@ -66,10 +66,29 @@ cp -r "$REPO_DIR/skills/autolearn" "$SKILLS_DIR/"
 echo "[3/5] Configuring opencode.json..."
 mkdir -p "$(dirname "$OPENCODE_JSON")"
 
-python3 -c "
+# Windows ships a 0-byte Microsoft Store alias named python3.exe that exits
+# 9009 without running any code. Find an interpreter that can actually execute
+# Python before patching; set -e would otherwise abort the installer here and
+# leave the plugins installed but the reviewer agent unconfigured.
+PY_BIN=""
+for candidate in python python3; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c "" >/dev/null 2>&1; then
+    PY_BIN="$candidate"
+    break
+  fi
+done
+if [ -z "$PY_BIN" ] && command -v py >/dev/null 2>&1 && py -3 -c "" >/dev/null 2>&1; then
+  PY_BIN="py -3"
+fi
+if [ -z "$PY_BIN" ]; then
+  echo "  ERROR: no working Python found (tried python, python3, py -3)" >&2
+  exit 1
+fi
+
+OPENCODE_JSON="$OPENCODE_JSON" $PY_BIN - <<'PY'
 import json, os, sys, re, shutil, subprocess
 
-path = '$OPENCODE_JSON'
+path = os.environ["OPENCODE_JSON"]
 
 # OpenCode v2 validates plugin entries against its object-based API. Do not
 # register the legacy v1 function plugin there: it only creates a startup
@@ -226,7 +245,7 @@ if changed:
     print('  Updated ' + path)
 else:
     print('  Already configured (' + path + ')')
-" 2>&1
+PY
 
 # 4. Initialize + bootstrap the registry (migrates legacy memory.md if present)
 echo "[4/5] Initializing autolearn store..."
